@@ -878,6 +878,8 @@ body {
   cursor: pointer;
   font-family: var(--font-body);
   font-size: 0.7rem;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.3s ease;
 }
 
@@ -900,10 +902,10 @@ body {
 /* --- Settings Panel --- */
 .settings-panel {
   position: absolute;
-  bottom: 80px;
-  left: 50%;
-  transform: translateX(-50%) translateY(20px);
-  width: 360px;
+  bottom: 68px;
+  left: 24px;
+  transform: translateY(16px);
+  width: 340px;
   background: rgba(13, 15, 20, 0.85);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -921,7 +923,7 @@ body {
 .settings-panel.active {
   opacity: 1;
   visibility: visible;
-  transform: translateX(-50%) translateY(0);
+  transform: translateY(0);
   pointer-events: auto;
 }
 
@@ -1265,6 +1267,11 @@ body {
     left: 50%;
     bottom: 65px;
     padding: 14px;
+    transform: translateX(-50%) translateY(16px);
+  }
+
+  .settings-panel.active {
+    transform: translateX(-50%) translateY(0);
   }
 
   .settings-header {

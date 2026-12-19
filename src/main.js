@@ -35,13 +35,10 @@ class FlipbookApp {
 
   // --- Loading Screen ---
   waitForReady() {
-    // Wait for images to load, then initialize flipbook WHILE HIDDEN,
-    // so the raw HTML page structure never flashes to the user.
-    const imgs = document.querySelectorAll('.page-illustration img, .cover-image');
-    const vids = document.querySelectorAll('.page-illustration video');
-    let loaded = 0;
-    const total = imgs.length + vids.length;
-    const minLoadTime = 2500;
+    // Only wait for the cover image so the book opens immediately;
+    // inner images and videos lazy-load as pages come into view.
+    const cover = document.querySelector('.cover-image');
+    const minLoadTime = 500;
     const startTime = Date.now();
 
     const onAllReady = () => {
@@ -54,49 +51,29 @@ class FlipbookApp {
       this.initSlider();
       this.initKeyboard();
       this.initPageSpeakers();
-      
+
       // Initialize onboarding guide
       this.onboarding = new Onboarding(this);
 
       // 2. Wait for minimum load time, then reveal
       const elapsed = Date.now() - startTime;
-      const remainingDelay = Math.max(300, minLoadTime - elapsed);
+      const remainingDelay = Math.max(100, minLoadTime - elapsed);
 
       setTimeout(() => {
         this.revealApp();
       }, remainingDelay);
     };
 
-    if (total === 0) {
+    if (!cover || cover.complete) {
       setTimeout(onAllReady, minLoadTime);
       return;
     }
 
-    const onLoad = () => {
-      loaded++;
-      if (loaded >= total) onAllReady();
-    };
+    cover.addEventListener('load', onAllReady, { once: true });
+    cover.addEventListener('error', onAllReady, { once: true });
 
-    imgs.forEach(img => {
-      if (img.complete) {
-        onLoad();
-      } else {
-        img.addEventListener('load', onLoad);
-        img.addEventListener('error', onLoad);
-      }
-    });
-
-    vids.forEach(vid => {
-      if (vid.readyState >= 2) {
-        onLoad();
-      } else {
-        vid.addEventListener('canplay', onLoad, { once: true });
-        vid.addEventListener('error', onLoad, { once: true });
-      }
-    });
-
-    // Fallback timeout — don't wait forever
-    setTimeout(onAllReady, 6000);
+    // Fallback timeout — never stall on slow networks
+    setTimeout(onAllReady, 1500);
   }
 
   revealApp() {
@@ -157,6 +134,7 @@ class FlipbookApp {
 
     // Initialize video sequence handlers
     this.initVideoSequences();
+    this.playVideosOnCurrentPage(startPage);
 
     // Listen for page flip events
     this.pageFlip.on('flip', (e) => {
@@ -243,9 +221,10 @@ class FlipbookApp {
       let currentIndex = 0;
 
       vid.addEventListener('ended', () => {
+        if (!vid.hasAttribute('src')) return;
         currentIndex = (currentIndex + 1) % sequence.length;
         vid.src = `./videos/${sequence[currentIndex]}`;
-        vid.play().catch(e => console.log('Video play failed:', e));
+        vid.play().catch(() => {});
       });
     });
   }
@@ -294,29 +273,50 @@ class FlipbookApp {
       }
     }
 
-    // 2. Identify all video elements and their target states
+    // 2. Manage lazy video loading & playback window
     const allPages = document.querySelectorAll('.page');
-    const allVids = document.querySelectorAll('.page-illustration video');
-    const targetVids = [];
+    const targetVids = new Set();
+    const preloadVids = new Set();
 
     visibleIndices.forEach(idx => {
       const pageEl = allPages[idx];
       if (pageEl) {
-        pageEl.querySelectorAll('video').forEach(v => targetVids.push(v));
+        pageEl.querySelectorAll('video').forEach(v => targetVids.add(v));
       }
     });
 
-    // 3. Apply play/pause states
-    allVids.forEach(v => {
-      if (targetVids.includes(v)) {
-        if (v.paused) {
-          v.play().catch(e => {
-            // Silently catch autoplay blocks
-          });
+    for (let idx = Math.max(0, pageIndex - 2); idx <= Math.min(allPages.length - 1, pageIndex + 3); idx++) {
+      allPages[idx].querySelectorAll('video').forEach(v => preloadVids.add(v));
+    }
+
+    // 3. Load nearby videos, play visible ones, pause off-screen, unload distant ones
+    allPages.forEach((pageEl, idx) => {
+      const distance = Math.abs(idx - pageIndex);
+      pageEl.querySelectorAll('.page-illustration video').forEach(v => {
+        if (targetVids.has(v)) {
+          if (!v.hasAttribute('src') && v.dataset.src) {
+            v.src = v.dataset.src;
+            v.preload = 'auto';
+          }
+          if (v.paused) {
+            v.play().catch(() => {
+              // Silently catch autoplay blocks
+            });
+          }
+        } else if (preloadVids.has(v)) {
+          if (!v.hasAttribute('src') && v.dataset.src) {
+            v.src = v.dataset.src;
+            v.preload = 'metadata';
+          }
+          if (!v.paused) v.pause();
+        } else {
+          if (!v.paused) v.pause();
+          if (distance > 6 && v.hasAttribute('src')) {
+            v.removeAttribute('src');
+            v.load();
+          }
         }
-      } else {
-        if (!v.paused) v.pause();
-      }
+      });
     });
 
     // 4. Retry once to handle any dynamic DOM updates from the library
